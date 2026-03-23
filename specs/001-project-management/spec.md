@@ -146,6 +146,10 @@ with a validation error) — verifiable without touching create/update flows.
 5. **Given** a deletion attempt fails due to a server error, **When** the error is received,
    **Then** an error message is displayed, the project remains in the active list, and no
    partial state is persisted.
+6. **Given** a user clicks "Delete" on a parent project that has one or more active (non-deleted)
+   child projects, **When** the deletion dialog opens, **Then** deletion is blocked and a message
+   clearly states that all child projects must be individually deleted first, listing the count
+   of remaining active children.
 
 ---
 
@@ -160,6 +164,9 @@ with a validation error) — verifiable without touching create/update flows.
   of Project A).
 - **Create project with a deleted project as parent**: MUST be rejected; deleted projects
   cannot act as parents for new projects.
+- **Delete parent project with active children**: Deletion MUST be blocked if any direct
+  child project is not yet soft-deleted; the error MUST state how many active children
+  remain. Children MUST be individually deleted by users before the parent may be deleted.
 - **Simultaneous edits by two users**: Last write wins; the UI MUST reflect the latest
   saved state on next load.
 - **Very deep hierarchies (>5 levels)**: The UI MUST remain usable; deep nesting MUST NOT
@@ -168,6 +175,9 @@ with a validation error) — verifiable without touching create/update flows.
   the first project.
 - **Search with no results**: The page MUST display a "no results" message with an option
   to clear filters.
+- **Duplicate sibling project name**: A create or update that would give a project the same
+  name (case-insensitive) as an existing non-deleted sibling MUST be rejected with a clear
+  error message; the form MUST remain open with the entered data preserved.
 
 ## Requirements *(mandatory)*
 
@@ -200,6 +210,14 @@ with a validation error) — verifiable without touching create/update flows.
   projects.
 - **FR-010**: The UI MUST visually represent parent-child relationships using an expandable
   tree, nested list, or expandable row pattern.
+- **FR-022**: The member count displayed in the project list MUST be derived live from the
+  Project Member table at query time; it MUST NOT be read from a cached or denormalized
+  field on the project record. This guarantees the deletion safety check (FR-004) always
+  reflects the true current state.
+- **FR-023**: System MUST block soft deletion of a parent project if any of its direct
+  children is not yet soft-deleted; the API rejection MUST include the count of remaining
+  active children. There is no automatic cascade — children MUST be individually deleted
+  first by authorized users.
 
 **List, Search, Filter, Sort**
 
@@ -229,15 +247,30 @@ with a validation error) — verifiable without touching create/update flows.
   with a success or error notification within 2 seconds of the operation completing.
 - **FR-020**: Forms MUST preserve user input when a server error occurs so users can retry
   without re-entering data.
+- **FR-024**: All project status transitions are freely permitted; any status value
+  (Active, On Hold, Completed, Archived) may be changed to any other status value by
+  an authenticated user with `admin` or `member` role. No status is terminal — an
+  Archived project can be returned to Active, On Hold, or Completed without restriction.
+- **FR-025**: Project names MUST be unique within sibling scope: no two non-deleted
+  projects sharing the same direct parent (or both at the top level) may have the same
+  name (case-insensitive comparison). The API MUST reject create and update requests that
+  would violate this constraint with a descriptive error identifying the conflicting name
+  and scope.
+- **FR-026**: After every successful create, update, or soft delete mutation performed by
+  the current user, the UI MUST refetch and re-render the affected project list segment
+  from the server within 2 seconds. Real-time push (WebSocket, SSE) for other users'
+  concurrent changes is explicitly out of scope for this feature.
 
 ### Key Entities
 
 - **Project**: Represents a unit of work within the organization. Key attributes: unique
-  identifier, name, description, status (Active | On Hold | Completed | Archived), member
-  count (derived), last activity timestamp, created-at timestamp, optional parent project
-  reference. Soft-delete attributes: deleted-at timestamp, deleted-by user identifier,
-  deletion reason. A project belongs to zero or one parent project and may have zero or
-  more child projects.
+  identifier, name (must be unique among non-deleted siblings at the same hierarchy level,
+  case-insensitive), description, status (Active | On Hold | Completed | Archived),
+  last activity timestamp, created-at timestamp, optional parent project reference.
+  Soft-delete attributes: deleted-at timestamp, deleted-by user identifier, deletion reason.
+  A project belongs to zero or one parent project and may have zero or more child projects.
+  Member count is NOT stored on the project record; it is computed live from the Project
+  Member table at query time to ensure the deletion safety check is always accurate.
 
 - **Project Member**: An association between a user and a project, establishing their role
   within that specific project. Key attributes: user reference, project reference, role,
@@ -299,14 +332,25 @@ with a validation error) — verifiable without touching create/update flows.
   entry and confirmation) on their first attempt, as measured by task-completion rate in
   usability review.
 
+## Clarifications
+
+### Session 2026-03-23
+
+- Q: What happens to child projects when a parent project is soft-deleted? → A: Block deletion of parent unless all direct children are already individually soft-deleted first.
+- Q: Is the member count on the project list a live derived count or a cached/denormalized counter? → A: Live derived — member count is computed from the Project Member table at query time.
+- Q: Which project status transitions are permitted, and is any status terminal? → A: All transitions freely allowed — any status can change to any other status at any time; no status is terminal.
+- Q: Is project name uniqueness enforced, and at what scope? → A: Scoped uniqueness — names must be unique among siblings (projects sharing the same direct parent, or among all top-level projects).
+- Q: What is the UI state-sync mechanism after mutations — refetch, SSE push, polling, or WebSocket? → A: Refetch on mutation — the client reloads affected list data from the server after every create/update/delete by the current user; no live push for other users' changes.
+
 ## Assumptions
 
 - The existing platform RBAC roles (`admin`, `member`, `viewer`) apply at the platform level
   and govern access to project management actions. Per-project permissions are explicitly
   out of scope for this feature (deferred to a future feature).
 - Project status values in scope are: **Active**, **On Hold**, **Completed**, **Archived**.
-  Additional statuses may be added via a future schema extension without breaking this
-  feature.
+  All transitions between these statuses are freely permitted at any time; no status is
+  terminal. Additional statuses may be added via a future schema extension without breaking
+  this feature.
 - "Active member" is defined as any user currently associated with a project through a
   non-terminated project membership, regardless of their current task assignments.
 - "Last activity" is derived from the most recent create/update/delete event recorded in
@@ -315,6 +359,10 @@ with a validation error) — verifiable without touching create/update flows.
   page — no navigation changes are in scope.
 - Soft-deleted projects are not visible in the default list view. An "include deleted"
   filter may be added in a future iteration.
+- UI state synchronization after mutations uses server refetch (triggered by the current
+  user's own action). Other users' concurrent changes are not pushed in real time; users
+  see a consistent view reflecting their own actions immediately, and may see peers'
+  changes on next page load or manual refresh.
 
 ## Out of Scope
 
