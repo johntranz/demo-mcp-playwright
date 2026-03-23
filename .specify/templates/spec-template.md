@@ -100,6 +100,14 @@
 - **[Entity 1]**: [What it represents, key attributes without implementation]
 - **[Entity 2]**: [What it represents, relationships to other entities]
 
+### Security & Access Control *(required per P-VIII)*
+
+- **Authentication**: Which routes or actions require authentication?
+- **Authorization (RBAC)**: Which roles (`admin`, `member`, `viewer`) can access what?
+- **Input Sanitization**: Which fields require sanitization or special validation?
+- **Sensitive Data**: Does this feature handle PII or sensitive data? If so, how is it
+  protected and what is excluded from logs?
+
 ## Success Criteria *(mandatory)*
 
 <!--

@@ -31,7 +31,25 @@
 
 *GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
 
-[Gates determined based on constitution file]
+Verify all of the following before proceeding:
+
+- [ ] **P-I Architecture**: Feature code placed in correct directories (`app/`, `components/`,
+  `lib/`, `hooks/`); no cross-module direct imports; no business logic in page/layout files.
+- [ ] **P-II Code Structure**: No file exceeds 300 lines; one component per file; no barrel
+  `index.ts` re-exports; `"use client"` boundary explicit; Tailwind only (no inline styles).
+- [ ] **P-III State Management**: RSC used for all data fetching; no unapproved global state
+  library introduced; no prop drilling beyond 2 levels; optimistic updates include rollback.
+- [ ] **P-IV API Design**: New routes under `app/api/v1/`; typed request/response in
+  `lib/types/`; all fetches wrapped in `lib/services/`; standard response envelope used.
+- [ ] **P-V Data Consistency**: Zod schemas defined in `lib/schemas/` for all new payloads;
+  migration plan documented for any schema changes; no breaking changes without version bump.
+- [ ] **P-VI Observability**: Structured logging added to all new route handlers; audit events
+  emitted for key user actions; no `console.log` in production code; no PII in logs.
+- [ ] **P-VII Testing**: Unit tests cover `lib/` functions and `hooks/`; integration tests cover
+  new API routes; E2E tests cover critical user flows; coverage ≥ 80%; `page.close()` in all
+  Playwright tests.
+- [ ] **P-VIII Security**: Auth enforced on all new routes; RBAC roles applied at handler level;
+  inputs sanitized; no secrets committed; no PII in logs; `pnpm audit` passes.
 
 ## Project Structure
 
